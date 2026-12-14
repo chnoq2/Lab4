@@ -1,0 +1,39 @@
+#include "pool_allocator.h"
+#include "singly_linked_list.h"
+
+#include <iostream>
+#include <map>
+#include <utility>
+
+template <typename Map>
+void fill_factorials(Map& values) {
+    int factorial = 1;
+    for (int number = 0; number < 10; ++number) {
+        values.emplace(number, factorial);
+        factorial *= number + 1;
+    }
+}
+
+int main() {
+    std::map<int, int> standard_map;
+    fill_factorials(standard_map);
+
+    using Allocator = PoolAllocator<std::pair<const int, int>, 10>;
+    std::map<int, int, std::less<int>, Allocator> pooled_map;
+    fill_factorials(pooled_map);
+
+    for (const auto& [number, factorial] : pooled_map) {
+        std::cout << number << ' ' << factorial << '\n';
+    }
+
+    SinglyLinkedList<int> standard_list;
+    SinglyLinkedList<int, PoolAllocator<int, 10>> pooled_list;
+    for (int number = 0; number < 10; ++number) {
+        standard_list.push_back(number);
+        pooled_list.push_back(number);
+    }
+
+    for (int number : pooled_list) {
+        std::cout << number << '\n';
+    }
+}
