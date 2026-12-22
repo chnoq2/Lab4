@@ -9,7 +9,7 @@ template <typename Map>
 void fill_factorials(Map& values) {
     int factorial = 1;
     for (int number = 0; number < 10; ++number) {
-        values.emplace(number, factorial);
+        values[number] = factorial;
         factorial *= number + 1;
     }
 }
@@ -22,6 +22,7 @@ int main() {
     std::map<int, int, std::less<int>, Allocator> pooled_map;
     fill_factorials(pooled_map);
 
+    std::cout << "std::map with PoolAllocator (key and factorial)\n";
     for (const auto& [number, factorial] : pooled_map) {
         std::cout << number << ' ' << factorial << '\n';
     }
@@ -33,6 +34,7 @@ int main() {
         pooled_list.push_back(number);
     }
 
+    std::cout << "\nSingly linked list with PoolAllocator (values in insertion order)\n";
     for (int number : pooled_list) {
         std::cout << number << '\n';
     }

@@ -3,97 +3,155 @@
 #include <cstddef>
 #include <iterator>
 #include <memory>
+#include <stdexcept>
+#include <utility>
 
 template <typename T, typename Allocator = std::allocator<T>>
 class SinglyLinkedList {
     struct Node {
-        explicit Node(const T& value) : value(value) {}
-
         T value;
-        Node* next = nullptr;
+        Node* next;
     };
 
+    // аллокатор для значения перенастраивается на тип узла списка
     using NodeAllocator = typename std::allocator_traits<Allocator>::template rebind_alloc<Node>;
     using NodeTraits = std::allocator_traits<NodeAllocator>;
 
 public:
-    class ConstIterator {
+    class Iterator {
     public:
+        // эти типы позволяют использовать итератор в стандартных алгоритмах
         using iterator_category = std::forward_iterator_tag;
         using value_type = T;
         using difference_type = std::ptrdiff_t;
         using pointer = const T*;
         using reference = const T&;
 
-        ConstIterator() = default;
+        Iterator() = default;
+        explicit Iterator(const Node* node) : node_(node) {}
 
-        reference operator*() const { return node->value; }
-        pointer operator->() const { return std::addressof(node->value); }
+        reference operator*() const { return node_->value; }
+        pointer operator->() const { return std::addressof(node_->value); }
 
-        ConstIterator& operator++() {
-            node = node->next;
+        Iterator& operator++() {
+            node_ = node_->next;
             return *this;
         }
 
-        ConstIterator operator++(int) {
-            ConstIterator previous = *this;
+        Iterator operator++(int) {
+            Iterator previous = *this;
             ++*this;
             return previous;
         }
 
-        bool operator==(const ConstIterator& other) const = default;
+        bool operator==(const Iterator& other) const = default;
 
     private:
-        friend class SinglyLinkedList;
-        explicit ConstIterator(const Node* node) : node(node) {}
-
-        const Node* node = nullptr;
+        const Node* node_ = nullptr;
     };
 
     using value_type = T;
     using size_type = std::size_t;
-    using const_iterator = ConstIterator;
+    using ConstIterator = Iterator;
+    using const_iterator = Iterator;
     using iterator = const_iterator;
 
     SinglyLinkedList() = default;
-    SinglyLinkedList(const SinglyLinkedList&) = delete;
-    SinglyLinkedList& operator=(const SinglyLinkedList&) = delete;
+    ~SinglyLinkedList() { clear(); }
 
-    ~SinglyLinkedList() {
-        while (head != nullptr) {
-            Node* node = head;
-            head = head->next;
-            NodeTraits::destroy(allocator, node);
-            NodeTraits::deallocate(allocator, node, 1);
+    // узлы переходят вместе с аллокатором, который выделил для них память
+    SinglyLinkedList(SinglyLinkedList&& other) noexcept: 
+        allocator_(other.allocator_),
+        head_(std::exchange(other.head_, nullptr)),
+        size_(std::exchange(other.size_, 0)) {}
+
+    SinglyLinkedList& operator=(SinglyLinkedList&& other) noexcept {
+        if (this != &other) {
+            clear();
+            allocator_ = other.allocator_;
+            head_ = std::exchange(other.head_, nullptr);
+            size_ = std::exchange(other.size_, 0);
         }
+        return *this;
     }
 
-    void push_back(const T& value) {
-        Node* node = NodeTraits::allocate(allocator, 1);
-        try {
-            NodeTraits::construct(allocator, node, value);
-        } catch (...) {
-            NodeTraits::deallocate(allocator, node, 1);
-            throw;
-        }
+    std::size_t size() const noexcept { return size_; }
+    bool empty() const noexcept { return size_ == 0; }
+    T& operator[](std::size_t index) { return node_at(index)->value; }
+    const T& operator[](std::size_t index) const { return node_at(index)->value; }
 
-        if (tail == nullptr) {
-            head = node;
+    Iterator begin() const noexcept { return Iterator(head_); }
+    Iterator end() const noexcept { return Iterator(nullptr); }
+
+    void push_back(const T& value) { insert(size_, value); }
+    void push_back(T&& value) { insert(size_, std::move(value)); }
+
+    void insert(std::size_t index, T value) {
+        if (index > size_) {
+            throw std::out_of_range("insert index");
+        }
+        if (index == 0) {
+            head_ = create_node(std::move(value), head_);
         } else {
-            tail->next = node;
+            Node* previous = node_at(index - 1);
+            previous->next = create_node(std::move(value), previous->next);
         }
-        tail = node;
-        ++count;
+        ++size_;
     }
 
-    const_iterator begin() const noexcept { return ConstIterator(head); }
-    const_iterator end() const noexcept { return ConstIterator(); }
-    size_type size() const noexcept { return count; }
-    bool empty() const noexcept { return count == 0; }
+    void erase(std::size_t index) {
+        if (index >= size_) {
+            throw std::out_of_range("erase index");
+        }
+        Node* removed = head_;
+        if (index == 0) {
+            head_ = head_->next;
+        } else {
+            Node* previous = node_at(index - 1);
+            removed = previous->next;
+            previous->next = removed->next;
+        }
+        destroy_node(removed);
+        --size_;
+    }
 
 private:
-    NodeAllocator allocator;
-    Node* head = nullptr;
-    Node* tail = nullptr;
-    size_type count = 0;
+    Node* node_at(std::size_t index) const {
+        Node* node = head_;
+        for (std::size_t position = 0; position < index; ++position) {
+            node = node->next;
+        }
+        return node;
+    }
+
+    // вместо new память выделяется и узел создаётся через аллокатор
+    Node* create_node(T&& value, Node* next) {
+        Node* node = NodeTraits::allocate(allocator_, 1);
+        try {
+            NodeTraits::construct(allocator_, node, std::move(value), next);
+        } catch (...) {
+            NodeTraits::deallocate(allocator_, node, 1);
+            throw;
+        }
+        return node;
+    }
+
+    // вместо delete узел уничтожается и память возвращается через аллокатор
+    void destroy_node(Node* node) noexcept {
+        NodeTraits::destroy(allocator_, node);
+        NodeTraits::deallocate(allocator_, node, 1);
+    }
+
+    void clear() noexcept {
+        while (head_ != nullptr) {
+            Node* removed = head_;
+            head_ = head_->next;
+            destroy_node(removed);
+        }
+        size_ = 0;
+    }
+
+    NodeAllocator allocator_;
+    Node* head_ = nullptr;
+    std::size_t size_ = 0;
 };

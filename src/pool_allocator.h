@@ -15,16 +15,14 @@ class MemoryPool {
         std::vector<bool> used;
         std::byte* memory;
 
-        Block(std::size_t size, std::size_t align, std::size_t count)
-            : element_size(size), alignment(align), used(count),
-              memory(static_cast<std::byte*>(::operator new(size * count, std::align_val_t(align)))) {}
+        Block(std::size_t size, std::size_t align, std::size_t count): 
+            element_size(size), alignment(align), used(count),
+            memory(static_cast<std::byte*>(::operator new(size * count, std::align_val_t(align)))) {}
 
         Block(const Block&) = delete;
         Block& operator=(const Block&) = delete;
 
-        ~Block() {
-            ::operator delete(memory, std::align_val_t(alignment));
-        }
+        ~Block() {::operator delete(memory, std::align_val_t(alignment));}
 
         void* allocate(std::size_t count) {
             std::size_t free_count = 0;
@@ -56,8 +54,7 @@ class MemoryPool {
     };
 
 public:
-    void* allocate(std::size_t size, std::size_t alignment,
-                   std::size_t count, std::size_t block_size) {
+    void* allocate(std::size_t size, std::size_t alignment, std::size_t count, std::size_t block_size) {
         const std::size_t capacity = std::max(count, block_size);
         if (capacity > std::numeric_limits<std::size_t>::max() / size) {
             throw std::bad_array_new_length();
