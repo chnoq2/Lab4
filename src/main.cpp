@@ -18,11 +18,16 @@ int main() {
     std::map<int, int> standard_map;
     fill_factorials(standard_map);
 
+    std::cout << "std::map with std::allocator (key and factorial)\n";
+    for (const auto& [number, factorial] : standard_map) {
+        std::cout << number << ' ' << factorial << '\n';
+    }
+
     using Allocator = PoolAllocator<std::pair<const int, int>, 10>;
     std::map<int, int, std::less<int>, Allocator> pooled_map;
     fill_factorials(pooled_map);
 
-    std::cout << "std::map with PoolAllocator (key and factorial)\n";
+    std::cout << "\nstd::map with PoolAllocator (key and factorial)\n";
     for (const auto& [number, factorial] : pooled_map) {
         std::cout << number << ' ' << factorial << '\n';
     }
